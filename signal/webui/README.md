@@ -4,7 +4,7 @@
 
 Home Assistant ingress forwards to the unpublished port 8099. The Python HTTP service checks the socket peer against `172.30.32.2`, as required by [Home Assistant ingress](https://developers.home-assistant.io/docs/apps/presentation/#ingress); forwarded IP headers are not trusted. Only the upstream REST port 8080 remains in the add-on's published ports.
 
-The browser uses same-origin, ingress-relative URLs. A small gateway maps explicit operations to `http://127.0.0.1:8080`, validates their fields, and does not forward browser authentication headers. There is no generic proxy, CLI runner, filesystem endpoint, receive consumer, CDN, or remotely generated QR image. Static assets use a restrictive CSP. The UI inserts backend data as text, not HTML. Mutations require a CSRF token and confirmation. The gateway remembers duplicate operation IDs for five minutes; restarting clears them. UI request bodies are limited to 3 MiB and backend responses to 4 MiB.
+The browser uses same-origin, ingress-relative URLs. A small gateway maps explicit operations to `http://127.0.0.1:8080`, validates their fields, and does not forward browser authentication headers. There is no generic proxy, CLI runner, filesystem endpoint, receive consumer, CDN, or remotely generated QR image. Static assets use a restrictive CSP. The UI inserts backend data as text, not HTML. Mutations require a CSRF token and confirmation. Unlinking an account and deleting its local data also require the typed account, which the gateway checks against the target. The gateway remembers duplicate operation IDs for five minutes; restarting clears them. UI request bodies are limited to 3 MiB and backend responses to 4 MiB.
 
 The container's s6 init reads Supervisor's root-readable `/data/options.json` during initialization and prepares the runtime environment. The API and web UI processes run as the rootless upstream `signal-api` UID/GID 1000. The add-on uses the upstream s6 process tree, with an additional s6 longrun service for the web UI. It has no Node runtime or JavaScript build step. No ingress authentication code is added to the upstream REST API.
 
@@ -19,9 +19,9 @@ Reviewed against [signal-cli-rest-api 0.102](https://github.com/bbernhard/signal
 | Onboarding             | Backend mode, version and `/v1/health` status; local QR linking; account selection; SMS/voice registration, verification, optional CAPTCHA/PIN |
 | Groups                 | List/detail, create, settings/avatar/permissions/timer, members/admins, accept own invitation, leave, block                                    |
 | Messages               | Explicit single-destination test send, attachment, quote, edit, remote delete, reactions, create/close poll                                    |
-| Accounts               | Profile/avatar, username, number privacy, PIN, rate-limit challenge                                                                            |
+| Accounts               | Profile/avatar, username, number privacy, PIN, rate-limit challenge, unlink, local-data deletion                                               |
 | People/devices         | Contacts and timers, contact sync, linked devices, verified identity trust                                                                     |
-| Not exposed by this UI | Incoming inbox, account/data deletion, blanket trust, arbitrary proxy or command execution                                                     |
+| Not exposed by this UI | Incoming inbox, Signal account deletion, blanket trust, arbitrary proxy or command execution                                                   |
 | CLI features deferred  | Number changes, arbitrary invite-link joining, group ban/unban/link reset, device rename, contact block/unblock, payments                      |
 
 The UI adds management features absent from the companion integration while sharing its backend and account storage. It exposes a subset of CLI features and does not emulate unsupported REST operations through direct CLI execution. Configure Assist and Home Assistant automations in the integration.

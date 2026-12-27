@@ -80,7 +80,12 @@ class ContractTests(unittest.TestCase):
                     data["name"] = "new name"
                 if action == "privacy":
                     data["share_number"] = False
-                method = web.prepare(request(action, data, params))[1]
+                extra = (
+                    {"typed_account": ACCOUNT}
+                    if action in web.TYPED_CONFIRMATION
+                    else {}
+                )
+                method = web.prepare(request(action, data, params, **extra))[1]
                 self.assertEqual(method, web.ROUTES[action][0])
 
     def test_numberless_account_aci_is_accepted(self):
@@ -106,12 +111,34 @@ class ContractTests(unittest.TestCase):
         with self.assertRaises(web.Invalid):
             web.prepare(request("register", {"captcha": "signalcaptcha://"}, {"account": ACCOUNT}))
 
+    def test_account_removal_needs_the_typed_account(self):
+        params = {"account": ACCOUNT}
+        for action, method, path in (
+            ("unlink_account", "POST", "/v1/unregister/%2B15558675309"),
+            ("delete_local_data", "DELETE", "/v1/devices/%2B15558675309/local-data"),
+        ):
+            for typed in (None, "", "+15558675310", True):
+                with (
+                    self.subTest(action=action, typed=typed),
+                    self.assertRaises(web.Invalid),
+                ):
+                    web.prepare(request(action, {}, params, typed_account=typed))
+            with self.assertRaises(web.Invalid):
+                web.prepare(request(action, {}, params))
+            prepared = web.prepare(request(action, {}, params, typed_account=ACCOUNT))
+            self.assertEqual(prepared[1:4], (method, path, {}))
+            # Deleting the Signal account itself must stay impossible.
+            for flag in ("delete_account", "delete_local_data"):
+                with self.assertRaises(web.Invalid):
+                    web.prepare(
+                        request(action, {flag: True}, params, typed_account=ACCOUNT)
+                    )
+
     def test_no_receive_or_arbitrary_proxy(self):
         for action in (
             "receive",
             "exec",
             "unregister",
-            "delete_local_data",
             "http://example.com",
         ):
             with self.subTest(action=action), self.assertRaises(web.Invalid):

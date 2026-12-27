@@ -1,7 +1,7 @@
 "use strict";
 
 const $ = (selector) => document.querySelector(selector);
-const state = { token: "", accounts: [], account: "", about: null, healthy: false, groups: [], busy: false, qrTimer: null };
+const state = { token: "", accounts: [], account: "", about: null, healthy: false, groups: [], unlinked: "", busy: false, qrTimer: null };
 // Resolve relative to the ingress directory; never fetch the HA root /api.
 const base = new URL(location.pathname.endsWith("/") ? location.pathname : `${location.pathname}/`, location.origin);
 const el = (tag, text, className) => {
@@ -39,7 +39,7 @@ try {
 }
 $("#theme").onclick = () => theme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 
-async function api(action, params = {}, data = {}, confirmed = false) {
+async function api(action, params = {}, data = {}, confirmed = false, typedAccount = undefined) {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
   const requestId = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
@@ -50,7 +50,7 @@ async function api(action, params = {}, data = {}, confirmed = false) {
       cache: "no-store",
       redirect: "error",
       headers: { "Content-Type": "application/json", "X-Signal-CSRF": state.token },
-      body: JSON.stringify({ action, params, data, confirmed, request_id: requestId }),
+      body: JSON.stringify({ action, params, data, confirmed, typed_account: typedAccount, request_id: requestId }),
       signal: AbortSignal.timeout(100000),
     });
   } catch {
@@ -155,12 +155,22 @@ const groupFields = () => [
   ...permissions(),
 ];
 
-function confirmOperation(title, params, summary) {
+// With typed set, Confirm stays disabled until the account is typed out.
+function confirmOperation(title, params, summary, typed = false) {
   $("#confirm-title").textContent = title;
   $("#confirm-context").textContent = params.account ? `Account: ${params.account}${params.group ? ` · Group: ${params.group}` : ""}` : "Signal account onboarding";
   $("#confirm-summary").textContent = summary || "Apply this operation to the selected account.";
   const dialog = $("#confirm");
   dialog.returnValue = "cancel";
+  const field = $("#confirm-typed");
+  const input = field.querySelector("input");
+  field.hidden = !typed;
+  field.querySelector("span").textContent = `Type ${params.account} to confirm`;
+  input.value = "";
+  input.oninput = () => {
+    $("#confirm-submit").disabled = typed && input.value.trim() !== params.account;
+  };
+  input.oninput();
   return new Promise((resolve) => {
     dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), { once: true });
     dialog.showModal();
@@ -275,15 +285,15 @@ function form(parent, title, description, action, definitions, options = {}) {
           } else data[definition.name] = value;
         }
         if (options.transform) options.transform(data);
-        if (!(await confirmOperation(title, params, summary.join("\n")))) return;
-        const result = await api(action, params, data, true);
+        if (!(await confirmOperation(title, params, summary.join("\n"), options.typed))) return;
+        const result = await api(action, params, data, true, options.typed ? params.account : undefined);
         formNode.reset();
         output.replaceChildren(el("p", "Backend accepted the request. This is not proof of delivery or reading."));
         output.className = "result";
         output.hidden = false;
-        if (options.success) await options.success(result, output);
+        if (options.success) await options.success(result, output, params);
         else if (result && !result.ok) values(output, result);
-        notice(`${title}: request accepted.`);
+        notice(options.notice ? options.notice(params) : `${title}: request accepted.`);
       } catch (error) {
         output.textContent = error.message;
         output.className = "result error";
@@ -571,9 +581,51 @@ async function contacts() {
   form(main, "Sync contacts to linked devices", "Sends this account’s contact list to its linked devices; it does not request a fresh list from your phone.", "sync_contacts", []);
 }
 
+// Works without a selected account: unlinked accounts are no longer listed.
+function deleteDataForm(parent) {
+  form(
+    parent,
+    "Delete local data",
+    "Permanently deletes this account’s keys, contacts, and groups from the add-on. Your Signal account and phone are not affected. Unlink the account first.",
+    "delete_local_data",
+    [
+      f("param.account", "Account number or ACI", "text", true, {
+        value: state.unlinked || state.account,
+        help: "Check it carefully. signal-cli also reports success for a number it has no data for.",
+      }),
+      f("ignore_registered", "Delete even if still registered", "bool", false, {
+        options: ["false", "true"],
+        help: "Choose Yes if you already removed this device on your phone and the deletion is refused. On a primary account, unlink first or the number stays registered without its keys.",
+      }),
+    ],
+    {
+      params: () => ({}),
+      typed: true,
+      danger: true,
+      success: async (_result, _output, params) => {
+        if (state.unlinked === params.account) state.unlinked = "";
+        await reloadAccounts();
+      },
+      notice: (params) => `Deleted local data for ${params.account}.`,
+    },
+  );
+}
+// The removal already succeeded, so a failed refresh must not report it as failed.
+async function reloadAccounts() {
+  try {
+    await refreshAccounts();
+  } catch {
+    /* The account list updates on the next refresh. */
+  }
+  await render();
+}
+
 async function accountPage() {
   const main = heading("Account & devices", "Manage your Signal presence and linked devices. Primary-account operations may be rejected when this backend is linked to a phone.");
-  if (!requireAccount(main)) return;
+  if (!requireAccount(main)) {
+    deleteDataForm(main);
+    return;
+  }
   const grid = el("div", undefined, "grid");
   main.append(grid);
   form(
@@ -612,6 +664,26 @@ async function accountPage() {
     [f("param.device", "Device ID (greater than 1)", "number", true)],
     { danger: true },
   );
+  const removal = el("div", undefined, "grid");
+  main.append(removal);
+  form(
+    removal,
+    "Unlink account",
+    "Stops this add-on from using the selected account. If it is linked to your phone, also remove it on the phone under Settings → Linked devices. If the number was registered here, nobody can message it on Signal until you register it again. Local data stays until you delete it.",
+    "unlink_account",
+    [],
+    {
+      typed: true,
+      danger: true,
+      success: async (_result, _output, params) => {
+        state.unlinked = params.account;
+        await reloadAccounts();
+      },
+      notice: (params) =>
+        `Unlinked ${params.account}. If it is linked to a phone, remove the device there too. Its local data is still stored; use Delete local data to remove it.`,
+    },
+  );
+  deleteDataForm(removal);
 }
 
 async function security() {

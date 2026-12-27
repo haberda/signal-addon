@@ -27,6 +27,17 @@ The rootless runtime reads Supervisor's protected `/data/options.json` during s6
 
 Advanced onboarding supports SMS/voice registration with optional CAPTCHA and PIN handling. Registration is not the same as linking a phone: it makes the backend a primary device and may replace an existing registration. Signal usually requires a CAPTCHA. The form links to [Signal's CAPTCHA page](https://signalcaptchas.org/registration/generate.html): solve it on a device that uses the same internet connection as Home Assistant, right-click **Open Signal**, copy the link address, and paste it into the form. The token expires after a few minutes. Message tools also support reactions, remote deletion, and creating/closing polls.
 
+### Removing an account
+
+Open **Account & devices**. Both steps ask you to type the account before they run.
+
+1. **Unlink account** stops the add-on from using the selected account, and the account leaves the list. If it is linked to your phone, also remove the device on the phone under Settings → Linked devices, because only the phone can take it off its list. If the number was registered in the add-on instead, nobody can message it on Signal until you register it again.
+2. **Delete local data** permanently deletes the account's keys, contacts, and groups from `/config`. To use the account again, link or register it again. If you removed the device on your phone first and the deletion is refused, set **Delete even if still registered** to Yes.
+
+Neither step deletes your Signal account. Check the number before deleting: signal-cli also reports success for a number it has no data for. Notifications and automations that use the removed account will fail, so update the companion integration as well.
+
+### Confirmations and logging
+
 Every mutation requires review and confirmation. Failed or timed-out requests are never automatically retried because the operation may already have succeeded. Check Signal or refresh backend state before repeating one. Sensitive values and messages are not saved in browser storage or UI request logs. Upstream logging is separate; avoid debug logging when handling sensitive data.
 
 ### Scope and upstream limitations
@@ -37,7 +48,7 @@ The UI manages Signal state through `http://127.0.0.1:8080`; it does not launch 
 - Upstream omits a zero group-expiration value from its JSON-RPC update payload. The UI blocks that ambiguous operation in JSON-RPC modes: disable the timer using your phone or temporarily use normal/native mode instead.
 - Current values for some settings are not available from the REST API. Leaving optional fields blank preserves upstream settings.
 - CLI-only operations such as phone-number changes, arbitrary group invite-link joining, group ban/unban and link reset, device renaming, and contact block/unblock are not exposed. A second CLI process could contend with the running backend's account storage. Prefer your Signal client until upstream REST support exists.
-- Account deletion, local-data deletion, and blanket identity trust are deliberately not exposed.
+- Deleting the Signal account itself and blanket identity trust are deliberately not exposed.
 - Anyone who can open the UI's ingress page can manage the backend's Signal accounts. Do not treat the integration's sender allowlists as web UI access control.
 
 ## Home Assistant integration

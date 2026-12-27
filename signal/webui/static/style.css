@@ -361,6 +361,9 @@ dialog {
   max-width: min(580px, calc(100vw - 32px));
   max-height: 90vh;
 }
+#confirm-typed {
+  margin-bottom: 16px;
+}
 dialog::backdrop {
   background: #0009;
 }

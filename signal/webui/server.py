@@ -240,6 +240,14 @@ ROUTES = {
     "sync_contacts": ("POST", "/v1/contacts/{account}/sync", {}, ()),
     "add_device": ("POST", "/v1/devices/{account}", {"uri": "text"}, ("uri",)),
     "remove_device": ("DELETE", "/v1/devices/{account}/{device}", {}, ()),
+    # Upstream's delete_account and delete_local_data flags are not accepted here.
+    "unlink_account": ("POST", "/v1/unregister/{account}", {}, ()),
+    "delete_local_data": (
+        "DELETE",
+        "/v1/devices/{account}/local-data",
+        {"ignore_registered": "bool"},
+        (),
+    ),
     "trust": (
         "PUT",
         "/v1/identities/{account}/trust/{recipient}",
@@ -288,6 +296,9 @@ ROUTES = {
     ),
 }
 
+# These actions also need the account typed out in full.
+TYPED_CONFIRMATION = ("unlink_account", "delete_local_data")
+
 
 def prepare(request):
     if not isinstance(request, dict) or set(request) - {
@@ -295,6 +306,7 @@ def prepare(request):
         "params",
         "data",
         "confirmed",
+        "typed_account",
         "request_id",
     }:
         raise Invalid("Invalid request")
@@ -326,6 +338,11 @@ def prepare(request):
         raise Invalid(
             "Use an international account number, such as +XXXXXXXXXXX, or an account ACI"
         )
+    if (
+        action in TYPED_CONFIRMATION
+        and request.get("typed_account") != params["account"]
+    ):
+        raise Invalid("Type the account exactly as shown to confirm")
     if "group" in params and not params["group"].startswith("group."):
         raise Invalid("Select a REST group ID (group.…)")
     if "device" in params and (
