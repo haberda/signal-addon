@@ -19,7 +19,7 @@ configuration:
     name: Auto receive schedule
     description: >-
       Cron schedule with five fields used when Auto receive is on. The default
-      runs once a day at 22:00.
+      runs once a day at 22:00 and replaces an invalid schedule.
   SIGNAL_CLI_CMD_TIMEOUT:
     name: signal-cli command timeout
     description: >-

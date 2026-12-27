@@ -227,7 +227,8 @@ function form(parent, title, description, action, definitions, options = {}) {
     input.required = definition.required;
     input.autocomplete = "off";
     if (!["file", "image", "select", "bool", "number"].includes(definition.type)) input.maxLength = 10000;
-    if (definition.value !== undefined) input.value = definition.value;
+    // defaultValue, unlike value, survives the form reset after a successful request.
+    if (definition.value !== undefined) input.defaultValue = definition.value;
     label.append(input);
     if (definition.help || definition.type === "list") label.append(el("span", definition.help || "One entry per line.", "help"));
     fieldset.append(label);
@@ -301,6 +302,18 @@ async function checkHealth() {
   } catch {
     return false;
   }
+}
+// Clear the old status first so a failed request cannot leave it on screen.
+async function loadStatus() {
+  state.about = null;
+  state.healthy = false;
+  // An add-on restart issues a new session token.
+  const response = await fetch(new URL("session", base), { cache: "no-store", redirect: "error" });
+  if (!response.ok) throw new Error("Open this page through Home Assistant ingress.");
+  state.token = (await response.json()).token;
+  state.about = await api("about");
+  state.healthy = await checkHealth();
+  await refreshAccounts();
 }
 async function refreshAccounts() {
   const raw = await api("accounts");
@@ -667,20 +680,17 @@ $("#account").onchange = () =>
   });
 $("#refresh").onclick = () =>
   run(async () => {
-    state.about = await api("about");
-    state.healthy = await checkHealth();
-    await refreshAccounts();
+    try {
+      await loadStatus();
+      notice("Status refreshed.");
+    } catch (error) {
+      notice(error.message, true);
+    }
     await render();
-    notice("Status refreshed.");
   });
 run(async () => {
   try {
-    const response = await fetch(new URL("session", base), { cache: "no-store", redirect: "error" });
-    if (!response.ok) throw new Error("Open this page through Home Assistant ingress.");
-    state.token = (await response.json()).token;
-    state.about = await api("about");
-    state.healthy = await checkHealth();
-    await refreshAccounts();
+    await loadStatus();
   } catch (error) {
     notice(error.message, true);
   }

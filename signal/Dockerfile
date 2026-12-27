@@ -3,6 +3,7 @@ ARG BUILD_FROM
 FROM ${BUILD_FROM}
 
 COPY options.sh /etc/cont-init.d/00-signal-options
+COPY healthcheck.sh /usr/local/bin/signal-healthcheck
 COPY webui /opt/signal-webui
 COPY webui-service /etc/s6-overlay/s6-rc.d/signal-webui
 COPY s6-services /etc/s6-overlay/s6-rc.d
@@ -15,6 +16,7 @@ COPY s6-services /etc/s6-overlay/s6-rc.d
 USER root
 # hadolint ignore=DL3008
 RUN chmod 755 /etc/cont-init.d/00-signal-options \
+        /usr/local/bin/signal-healthcheck \
         /etc/s6-overlay/s6-rc.d/signal-webui/run \
         /etc/s6-overlay/s6-rc.d/signal-api/run \
         /etc/s6-overlay/s6-rc.d/signal-json-rpc/run \
@@ -27,8 +29,8 @@ ENTRYPOINT ["/init"]
 
 # Supervisor restarts an unhealthy add-on when its Watchdog switch is on.
 # JSON-RPC modes start slowly, so allow a generous start period.
-HEALTHCHECK --interval=60s --timeout=10s --start-period=180s --retries=3 \
-    CMD ["curl", "--fail", "--silent", "--max-time", "8", "http://127.0.0.1:8080/v1/health"]
+HEALTHCHECK --interval=60s --timeout=20s --start-period=180s --retries=3 \
+    CMD ["/usr/local/bin/signal-healthcheck"]
 
 VOLUME ["/config"]
 
