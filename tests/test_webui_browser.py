@@ -39,6 +39,7 @@ class BrowserTests(unittest.TestCase):
         calls = []
         fail_send = False
         backend_down = False
+        unlinked = False
 
         def backend(method, path, data):
             calls.append((method, path, data))
@@ -47,6 +48,8 @@ class BrowserTests(unittest.TestCase):
             if path == "/v1/about":
                 return {"mode": "json-rpc", "version": "0.102"}
             if path == "/v1/accounts":
+                if unlinked:
+                    return []
                 # 0.102 account objects; the second account is numberless.
                 return [
                     {"number": ACCOUNT, "aci": "11111111-1111-4111-8111-111111111111"},
@@ -156,7 +159,8 @@ class BrowserTests(unittest.TestCase):
             page.get_by_role("button", name="Generate QR code", exact=True).click()
             page.get_by_role("button", name="Confirm", exact=True).click()
             page.get_by_alt_text("Signal device linking QR code").wait_for()
-            page.wait_for_function("document.querySelector('.qr').naturalWidth > 0")
+            # wait_for_function polls with eval, which the UI's CSP blocks.
+            page.locator(".qr").evaluate("image => image.decode()")
             # The form resets after success but keeps its default name.
             self.assertEqual(
                 page.locator("[name=device_name]").input_value(), "Home Assistant"
@@ -170,6 +174,7 @@ class BrowserTests(unittest.TestCase):
             )
             self.assertEqual(captcha.get_attribute("rel"), "noopener noreferrer")
 
+            idle = page.locator("#main[aria-busy=false]")
             for name in (
                 "Contacts",
                 "Account & devices",
@@ -177,9 +182,46 @@ class BrowserTests(unittest.TestCase):
                 "Overview",
             ):
                 page.get_by_role("link", name=name, exact=True).click()
-                page.wait_for_function(
-                    "document.querySelector('#main').getAttribute('aria-busy') === 'false'"
-                )
+                page.locator("nav a[aria-current=page]", has_text=name).wait_for()
+                idle.wait_for()
+            # Removal needs the typed account and works once nothing is listed.
+            page.get_by_role("link", name="Account & devices", exact=True).click()
+            page.get_by_role("button", name="Unlink account", exact=True).click()
+            confirm = page.get_by_role("button", name="Confirm", exact=True)
+            typed = page.locator("#confirm-typed input")
+            self.assertTrue(confirm.is_disabled())
+            typed.fill("+15558675310")
+            self.assertTrue(confirm.is_disabled())
+            typed.fill(ACCOUNT)
+            unlinked = True
+            confirm.click()
+            page.get_by_text(f"Unlinked {ACCOUNT}.", exact=False).wait_for()
+            self.assertIn(("POST", "/v1/unregister/%2B15558675309", {}), calls)
+            page.get_by_text("Link your first account").wait_for()
+            self.assertEqual(
+                page.locator("[name='param.account']").input_value(), ACCOUNT
+            )
+            page.get_by_role("button", name="Delete local data", exact=True).click()
+            typed.fill(ACCOUNT)
+            confirm.click()
+            page.get_by_text(f"Deleted local data for {ACCOUNT}.").wait_for()
+            self.assertIn(
+                (
+                    "DELETE",
+                    "/v1/devices/%2B15558675309/local-data",
+                    {"ignore_registered": False},
+                ),
+                calls,
+            )
+            unlinked = False
+            page.get_by_role("button", name="Refresh", exact=True).click()
+            page.get_by_role("button", name="Unlink account", exact=True).wait_for()
+            # Other confirmations do not ask for the account.
+            page.get_by_role("button", name="Remove username", exact=True).click()
+            self.assertTrue(typed.is_hidden())
+            page.get_by_role("button", name="Cancel", exact=True).click()
+            idle.wait_for()
+            page.get_by_role("link", name="Overview", exact=True).click()
             # A failed refresh must not leave the old status on screen.
             backend_down = True
             page.get_by_role("button", name="Refresh", exact=True).click()
