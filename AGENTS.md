@@ -14,6 +14,8 @@ This repository contains a Home Assistant add-on that repackages
   environment used by the services.
 - `signal/healthcheck.sh` is the Docker health check. In JSON-RPC modes it also
   checks that signal-cli answers.
+- `signal/attachment-cleanup.sh` deletes old attachments when
+  `ATTACHMENT_RETENTION_DAYS` is set. The `attachment-cleanup` service runs it.
 - `signal/s6-services/` contains overrides for the upstream API and JSON-RPC
   services and registers enabled services with s6.
 - `signal/webui/` contains the Python ingress gateway and static frontend.
@@ -59,7 +61,8 @@ Run focused checks before committing:
 
 ```sh
 bash -n signal/options.sh
-sh -n signal/healthcheck.sh signal/webui-service/run \
+sh -n signal/healthcheck.sh signal/attachment-cleanup.sh \
+  signal/webui-service/run signal/s6-services/attachment-cleanup/run \
   signal/s6-services/signal-api/run \
   signal/s6-services/signal-json-rpc/run
 python3 -m py_compile signal/webui/server.py

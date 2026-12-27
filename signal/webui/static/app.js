@@ -586,7 +586,7 @@ function deleteDataForm(parent) {
   form(
     parent,
     "Delete local data",
-    "Permanently deletes this account’s keys, contacts, and groups from the add-on. Your Signal account and phone are not affected. Unlink the account first.",
+    "Permanently deletes this account’s keys, contacts, and groups from the add-on. Your Signal account and phone are not affected. Received attachments stay in the shared attachments folder. Unlink the account first.",
     "delete_local_data",
     [
       f("param.account", "Account number or ACI", "text", true, {
