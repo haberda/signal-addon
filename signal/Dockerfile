@@ -4,6 +4,7 @@ FROM ${BUILD_FROM}
 
 COPY options.sh /etc/cont-init.d/00-signal-options
 COPY healthcheck.sh /usr/local/bin/signal-healthcheck
+COPY attachment-cleanup.sh /usr/local/bin/signal-attachment-cleanup
 COPY webui /opt/signal-webui
 COPY webui-service /etc/s6-overlay/s6-rc.d/signal-webui
 COPY s6-services /etc/s6-overlay/s6-rc.d
@@ -17,6 +18,8 @@ USER root
 # hadolint ignore=DL3008
 RUN chmod 755 /etc/cont-init.d/00-signal-options \
         /usr/local/bin/signal-healthcheck \
+        /usr/local/bin/signal-attachment-cleanup \
+        /etc/s6-overlay/s6-rc.d/attachment-cleanup/run \
         /etc/s6-overlay/s6-rc.d/signal-webui/run \
         /etc/s6-overlay/s6-rc.d/signal-api/run \
         /etc/s6-overlay/s6-rc.d/signal-json-rpc/run \

@@ -25,6 +25,11 @@ configuration:
     description: >-
       Normal and native modes only. Seconds to wait for each signal-cli
       command. Set 0 to use the upstream default.
+  ATTACHMENT_RETENTION_DAYS:
+    name: Attachment retention (days)
+    description: >-
+      Permanently delete downloaded attachments older than this many days, for
+      all accounts. 0 keeps them forever.
   DEFAULT_SIGNAL_TEXT_MODE:
     name: Default text mode
     description: >-

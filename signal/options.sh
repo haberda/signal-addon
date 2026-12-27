@@ -86,6 +86,7 @@ write_env DEFAULT_SIGNAL_TEXT_MODE "$(option DEFAULT_SIGNAL_TEXT_MODE normal)"
 LOG_LEVEL=$(option LOG_LEVEL info)
 write_env LOG_LEVEL "$LOG_LEVEL"
 write_env SIGNAL_CLI_CONFIG_DIR "${SIGNAL_CLI_CONFIG_DIR:-/config}"
+write_env ATTACHMENT_RETENTION_DAYS "$(option ATTACHMENT_RETENTION_DAYS 0)"
 
 if [ "$MODE" = "json-rpc" ] || [ "$MODE" = "json-rpc-native" ]; then
 	write_env JSON_RPC_TRUST_NEW_IDENTITIES "$(option JSON_RPC_TRUST_NEW_IDENTITIES on-first-use)"

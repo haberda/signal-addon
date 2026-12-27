@@ -34,6 +34,8 @@ Open **Account & devices**. Both steps ask you to type the account before they r
 1. **Unlink account** stops the add-on from using the selected account, and the account leaves the list. If it is linked to your phone, also remove the device on the phone under Settings → Linked devices, because only the phone can take it off its list. If the number was registered in the add-on instead, nobody can message it on Signal until you register it again.
 2. **Delete local data** permanently deletes the account's keys, contacts, and groups from `/config`. To use the account again, link or register it again. If you removed the device on your phone first and the deletion is refused, set **Delete even if still registered** to Yes.
 
+Attachments the account received stay in `/config/attachments`, which all accounts share. Delete them by hand or set [Attachment retention](#attachment-retention).
+
 Neither step deletes your Signal account. Check the number before deleting: signal-cli also reports success for a number it has no data for. Notifications and automations that use the removed account will fail, so update the companion integration as well.
 
 ### Confirmations and logging
@@ -173,6 +175,14 @@ Optional. When set, upstream sends each received message as an HTTP POST to this
 ### SIGNAL-CLI command timeout
 
 Sets the timeout in seconds for the signal cli command (default: 60s). The option is ignored in `json-rpc` and `json-rpc-native` modes.
+
+### Attachment retention
+
+`ATTACHMENT_RETENTION_DAYS` permanently deletes downloaded attachments once they are older than the number of days you set. The default, `0`, keeps them forever. The cleanup runs in every mode, when the add-on starts and then once a day.
+
+The age counts from when the add-on downloaded the file. All accounts share the `/config/attachments` folder, so the limit applies to all of them. Account data, avatars, and stickers are not deleted. Backups leave attachments out, so you can't restore a deleted file from one. If an automation opens attachments later, choose a limit that leaves it enough time. 30 days is a reasonable start.
+
+The log shows how many files were deleted and how much space that freed, without file names.
 
 ## Health checks and backups
 

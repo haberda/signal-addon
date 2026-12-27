@@ -1,0 +1,8 @@
+#!/command/with-contenv sh
+# options.sh writes this file at startup.
+# shellcheck source=/dev/null
+. /run/signal-addon/options.env
+if [ "${ATTACHMENT_RETENTION_DAYS:-0}" = "0" ]; then
+	exec s6-setuidgid signal-api sleep infinity
+fi
+exec s6-setuidgid signal-api /usr/local/bin/signal-attachment-cleanup

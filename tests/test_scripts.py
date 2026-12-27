@@ -100,5 +100,62 @@ class HealthCheckTests(unittest.TestCase):
             self.assertEqual(self.check(mode, "/v1/accounts"), (1, True))
 
 
+class AttachmentCleanupTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.config = Path(directory.name)
+        (self.config / "attachments").mkdir()
+
+    def add(self, name, days):
+        path = self.config / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(b"x" * 1000)
+        modified = time.time() - days * 86400
+        os.utime(path, (modified, modified))
+        return path
+
+    def clean(self, days):
+        return subprocess.run(
+            ["sh", str(SIGNAL / "attachment-cleanup.sh"), "--once"],
+            env={
+                "PATH": os.environ["PATH"],
+                "SIGNAL_CLI_CONFIG_DIR": str(self.config),
+                "ATTACHMENT_RETENTION_DAYS": days,
+            },
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+    def test_only_expired_attachments_are_deleted(self):
+        expired = self.add("attachments/private name.jpg", 30.1)
+        kept = [
+            self.add("attachments/recent.jpg", 29.9),
+            self.add("data/123456", 400),
+            self.add("avatars/contact", 400),
+        ]
+        outside = self.add("outside/file", 400)
+        link = self.config / "attachments/link"
+        link.symlink_to(outside.parent)
+        output = self.clean("30").stdout
+        self.assertFalse(expired.exists())
+        for path in (*kept, outside, link):
+            self.assertTrue(path.exists(), path)
+        self.assertIn("Deleted 1 attachment file(s)", output)
+        self.assertNotIn("private", output)
+
+    def test_disabled_or_invalid_values_delete_nothing(self):
+        old = self.add("attachments/old.jpg", 4000)
+        for days in ("0", "", "-1", "abc", "1.5"):
+            with self.subTest(days=days):
+                self.clean(days)
+                self.assertTrue(old.exists())
+
+    def test_missing_folder_is_fine(self):
+        (self.config / "attachments").rmdir()
+        self.assertEqual(self.clean("30").stdout, "")
+
+
 if __name__ == "__main__":
     unittest.main()
