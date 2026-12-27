@@ -38,9 +38,12 @@ class BrowserTests(unittest.TestCase):
     def test_workflows_themes_mobile_and_no_external_requests(self):
         calls = []
         fail_send = False
+        backend_down = False
 
         def backend(method, path, data):
             calls.append((method, path, data))
+            if backend_down:
+                raise web.BackendError("Backend unavailable")
             if path == "/v1/about":
                 return {"mode": "json-rpc", "version": "0.102"}
             if path == "/v1/accounts":
@@ -154,6 +157,10 @@ class BrowserTests(unittest.TestCase):
             page.get_by_role("button", name="Confirm", exact=True).click()
             page.get_by_alt_text("Signal device linking QR code").wait_for()
             page.wait_for_function("document.querySelector('.qr').naturalWidth > 0")
+            # The form resets after success but keeps its default name.
+            self.assertEqual(
+                page.locator("[name=device_name]").input_value(), "Home Assistant"
+            )
             page.get_by_role("button", name="I scanned it — refresh accounts").click()
             # Inside the collapsed Advanced section, so match by CSS, not role.
             captcha = page.locator("a", has_text="Signal’s CAPTCHA page")
@@ -173,6 +180,17 @@ class BrowserTests(unittest.TestCase):
                 page.wait_for_function(
                     "document.querySelector('#main').getAttribute('aria-busy') === 'false'"
                 )
+            # A failed refresh must not leave the old status on screen.
+            backend_down = True
+            page.get_by_role("button", name="Refresh", exact=True).click()
+            page.locator(".metric", has_text="Unavailable").wait_for()
+            self.assertEqual(page.get_by_text("Passing", exact=True).count(), 0)
+            page.locator("#notice.error").wait_for()
+            # Refresh also picks up the new token after an add-on restart.
+            backend_down = False
+            server.gateway.token = "token-after-restart"
+            page.get_by_role("button", name="Refresh", exact=True).click()
+            page.wait_for_selector("dd:text-is('Passing')")
             screenshot = os.environ.get("SIGNAL_UI_SCREENSHOT")
             page.locator("#notice").evaluate("node => node.hidden = true")
             if screenshot:

@@ -12,6 +12,8 @@ find /config \( ! -uid 1000 -o ! -gid 1000 \) -exec chown -h 1000:1000 {} +
 
 ENV_DIR=/run/signal-addon
 mkdir -p "$ENV_DIR"
+# Make the health check probe signal-cli again after a restart.
+rm -f "$ENV_DIR/signal-cli-ok"
 ENV_FILE=$(mktemp "$ENV_DIR/options.env.XXXXXX")
 trap 'rm -f "$ENV_FILE"' EXIT
 
@@ -32,6 +34,45 @@ option() {
 bool_option() {
 	jq --raw-output --arg key "$1" --argjson default "$2" \
 		'if .[$key] == null then $default else .[$key] end' "$CONFIG_PATH"
+}
+
+# Check one cron field against its range, following the upstream parser. Names
+# are the optional month or weekday names, in order, starting at the minimum.
+valid_cron_field() {
+	local field=${1,,} min=$2 max=$3 names=${4:-} part range step low high i name
+	local -a parts
+	IFS=, read -ra parts <<< "$field"
+	[ "${#parts[@]}" -gt 0 ] || return 1
+	for part in "${parts[@]}"; do
+		[ -n "$part" ] || continue # Upstream ignores stray commas.
+		range=${part%%/*}
+		if [ "$range" != "$part" ]; then
+			step=${part#*/}
+			[[ $step =~ ^0*[1-9][0-9]{0,8}$ ]] || return 1
+		fi
+		[[ $range = "*" || $range = "?" ]] && continue
+		i=$min
+		for name in $names; do
+			[ "${range%%-*}" = "$name" ] && range="$i${range#"$name"}"
+			[ "${range#*-}" = "$name" ] && range="${range%-*}-$i"
+			i=$((i + 1))
+		done
+		[[ $range =~ ^([0-9]{1,9})(-([0-9]{1,9}))?$ ]] || return 1
+		low=$((10#${BASH_REMATCH[1]}))
+		high=$((10#${BASH_REMATCH[3]:-$low}))
+		[ "$low" -ge "$min" ] && [ "$high" -le "$max" ] && [ "$low" -le "$high" ] || return 1
+	done
+}
+
+valid_schedule() {
+	local -a cron
+	read -ra cron <<< "$1"
+	[ "${#cron[@]}" -eq 5 ] &&
+		valid_cron_field "${cron[0]}" 0 59 &&
+		valid_cron_field "${cron[1]}" 0 23 &&
+		valid_cron_field "${cron[2]}" 1 31 &&
+		valid_cron_field "${cron[3]}" 1 12 "jan feb mar apr may jun jul aug sep oct nov dec" &&
+		valid_cron_field "${cron[4]}" 0 6 "sun mon tue wed thu fri sat"
 }
 
 MODE=$(option mode normal)
@@ -59,7 +100,15 @@ if [ "$MODE" = "json-rpc" ] || [ "$MODE" = "json-rpc-native" ]; then
 	fi
 else
 	if [ "$(bool_option AUTO_RECEIVE false)" = "true" ]; then
-		write_env AUTO_RECEIVE_SCHEDULE "$(option AUTO_RECEIVE_SCHEDULE '0 22 * * *')"
+		# Upstream exits on a schedule it cannot parse, which would keep the
+		# REST API from starting.
+		DEFAULT_SCHEDULE='0 22 * * *'
+		SCHEDULE=$(option AUTO_RECEIVE_SCHEDULE "$DEFAULT_SCHEDULE")
+		if ! valid_schedule "$SCHEDULE"; then
+			echo "ERROR: AUTO_RECEIVE_SCHEDULE '$SCHEDULE' is not a valid cron schedule. Using '$DEFAULT_SCHEDULE' until you correct it." >&2
+			SCHEDULE=$DEFAULT_SCHEDULE
+		fi
+		write_env AUTO_RECEIVE_SCHEDULE "$SCHEDULE"
 	fi
 
 	SIGNAL_CLI_CMD_TIMEOUT=$(option SIGNAL_CLI_CMD_TIMEOUT "")

@@ -109,7 +109,7 @@ Valid options:
 
 ### Auto receive schedule
 
-The cron schedule used when Auto receive is on. It takes five fields (minute, hour, day of month, month, day of week). The default `0 22 * * *` receives once a day at 22:00. Use `*/15 * * * *` to receive every 15 minutes.
+The cron schedule used when Auto receive is on. It takes five fields (minute, hour, day of month, month, day of week). The default `0 22 * * *` receives once a day at 22:00. Use `*/15 * * * *` to receive every 15 minutes. Weekdays run from 0 (Sunday) to 6, or use names such as `mon`. If the schedule is invalid, the add-on logs an error and uses the default.
 
 ### Default Signal text mode
 
@@ -165,7 +165,11 @@ Sets the timeout in seconds for the signal cli command (default: 60s). The optio
 
 ## Health checks and backups
 
-A Docker health check polls the REST API's `/v1/health` endpoint every minute. If the add-on's **Watchdog** switch is on, Supervisor restarts the add-on when the check keeps failing. The web UI's Overview page shows the same health check.
+A Docker health check polls the REST API's `/v1/health` endpoint every minute. That endpoint only shows that the REST API process is running. In `json-rpc` and `json-rpc-native` modes, the check also requests the account list every five minutes and fails if signal-cli doesn't answer within 10 seconds. After a failure it asks again every minute.
+
+After three failures in a row, Docker marks the add-on unhealthy. If the add-on's **Watchdog** switch is on, Supervisor then restarts it. A hung signal-cli can take about 10 minutes to trigger a restart. In `normal` and `native` modes, the check covers only the REST API, because every request starts signal-cli again.
+
+The web UI's Overview page shows only the `/v1/health` result.
 
 Backups include the Signal account data in `/config`. Downloaded attachments, avatars and stickers are left out to keep backups small. Signal servers keep attachments only for a limited time, so a restored backup won't include older attachments.
 
