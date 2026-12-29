@@ -157,5 +157,61 @@ class AttachmentCleanupTests(unittest.TestCase):
         self.assertEqual(self.clean("30").stdout, "")
 
 
+class TimeoutOptionTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        chown = self.root / "chown"
+        chown.write_text("#!/bin/sh\nexit 0\n")
+        chown.chmod(0o755)
+
+    def run_options(self, timeout):
+        config = self.root / "options.json"
+        payload = {"mode": "normal"}
+        if timeout is not None:
+            payload["SIGNAL_CLI_CMD_TIMEOUT"] = timeout
+        config.write_text(str(payload).replace("'", '"'))
+        env_dir = self.root / "env"
+        result = subprocess.run(
+            ["bash", str(SIGNAL / "options.sh")],
+            env={
+                "PATH": f"{self.root}:{os.environ['PATH']}",
+                "SIGNAL_ADDON_OPTIONS_JSON": str(config),
+                "SIGNAL_ADDON_CONFIG_DIR": str(self.root / "config"),
+                "SIGNAL_ADDON_ENV_DIR": str(env_dir),
+            },
+            capture_output=True,
+            text=True,
+        )
+        env = (env_dir / "options.env").read_text() if env_dir.exists() else ""
+        return result.returncode, result.stderr, env
+
+    def test_valid_timeout_is_exported(self):
+        code, _, env = self.run_options("60")
+        self.assertEqual(code, 0)
+        self.assertIn("export SIGNAL_CLI_CMD_TIMEOUT='60'", env)
+
+    def test_zero_uses_upstream_default(self):
+        code, stderr, env = self.run_options("0")
+        self.assertEqual(code, 0)
+        self.assertNotIn("SIGNAL_CLI_CMD_TIMEOUT", env)
+        self.assertIn("upstream default", stderr)
+
+    def test_invalid_timeout_does_not_abort_startup(self):
+        for timeout in ("abc", "-5", "1.5", "60 sec"):
+            with self.subTest(timeout=timeout):
+                code, stderr, env = self.run_options(timeout)
+                self.assertEqual(code, 0)
+                self.assertNotIn("SIGNAL_CLI_CMD_TIMEOUT", env)
+                self.assertIn("not a whole number", stderr)
+
+    def test_absent_timeout_is_not_exported(self):
+        code, stderr, env = self.run_options(None)
+        self.assertEqual(code, 0)
+        self.assertEqual(stderr, "")
+        self.assertNotIn("SIGNAL_CLI_CMD_TIMEOUT", env)
+
+
 if __name__ == "__main__":
     unittest.main()

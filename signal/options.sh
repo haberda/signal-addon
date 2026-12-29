@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-CONFIG_PATH=/data/options.json
+CONFIG_PATH=${SIGNAL_ADDON_OPTIONS_JSON:-/data/options.json}
+CONFIG_DIR=${SIGNAL_ADDON_CONFIG_DIR:-/config}
 
 # The upstream image runs as signal-api (UID/GID 1000). Supervisor mounts the
 # add-on config directory with host ownership, so make the persisted Signal
 # state writable before the rootless services start. Only touch entries that
 # need it so large attachment stores do not slow every boot.
-mkdir -p /config
-find /config \( ! -uid 1000 -o ! -gid 1000 \) -exec chown -h 1000:1000 {} +
+mkdir -p "$CONFIG_DIR"
+find "$CONFIG_DIR" \( ! -uid 1000 -o ! -gid 1000 \) -exec chown -h 1000:1000 {} +
 
-ENV_DIR=/run/signal-addon
+ENV_DIR=${SIGNAL_ADDON_ENV_DIR:-/run/signal-addon}
 mkdir -p "$ENV_DIR"
 # Make the health check probe signal-cli again after a restart.
 rm -f "$ENV_DIR/signal-cli-ok"
@@ -112,10 +113,17 @@ else
 		write_env AUTO_RECEIVE_SCHEDULE "$SCHEDULE"
 	fi
 
+	# Guard against a stale non-numeric option: the schema validates ints, but
+	# test would abort this script under set -e and no services would start.
 	SIGNAL_CLI_CMD_TIMEOUT=$(option SIGNAL_CLI_CMD_TIMEOUT "")
-	if [ -n "$SIGNAL_CLI_CMD_TIMEOUT" ] && [ "$SIGNAL_CLI_CMD_TIMEOUT" -gt 0 ]; then
-		write_env SIGNAL_CLI_CMD_TIMEOUT "$SIGNAL_CLI_CMD_TIMEOUT"
-	fi
+	case "$SIGNAL_CLI_CMD_TIMEOUT" in
+		'') ;; # No option; the upstream default applies.
+		0) echo "SIGNAL_CLI_CMD_TIMEOUT is 0. Using the upstream default." >&2 ;;
+		*[!0-9]*)
+			echo "ERROR: SIGNAL_CLI_CMD_TIMEOUT '$SIGNAL_CLI_CMD_TIMEOUT' is not a whole number of seconds. Using the upstream default until you correct it." >&2
+			;;
+		*) write_env SIGNAL_CLI_CMD_TIMEOUT "$SIGNAL_CLI_CMD_TIMEOUT" ;;
+	esac
 fi
 
 chmod 0644 "$ENV_FILE"
